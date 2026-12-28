@@ -1,0 +1,103 @@
+services:
+  subscribers:
+    build:
+      context: .
+      dockerfile: services/subscribers/Dockerfile
+    container_name: severlink-subscribers
+    environment:
+      DATABASE_URL: sqlite:////data/subscribers.db
+      LOG_LEVEL: INFO
+      FLASK_APP: wsgi:app
+    volumes:
+      - subscribers-data:/data
+    ports:
+      - "5001:5001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  billing:
+    build:
+      context: .
+      dockerfile: services/billing/Dockerfile
+    container_name: severlink-billing
+    environment:
+      DATABASE_URL: sqlite:////data/billing.db
+      LOG_LEVEL: INFO
+      FLASK_APP: wsgi:app
+    volumes:
+      - billing-data:/data
+    ports:
+      - "5003:5003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5003/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  usage:
+    build:
+      context: .
+      dockerfile: services/usage/Dockerfile
+    container_name: severlink-usage
+    environment:
+      DATABASE_URL: sqlite:////data/usage.db
+      SUBSCRIBERS_SERVICE_URL: http://subscribers:5001
+      BILLING_SERVICE_URL: http://billing:5003
+      REQUEST_TIMEOUT_SECONDS: "3"
+      LOG_LEVEL: INFO
+      FLASK_APP: wsgi:app
+    volumes:
+      - usage-data:/data
+    ports:
+      - "5002:5002"
+    depends_on:
+      subscribers:
+        condition: service_healthy
+      billing:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5002/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  seed:
+    build:
+      context: .
+      dockerfile: scripts/Dockerfile.seed
+    container_name: severlink-seed
+    environment:
+      SUBSCRIBERS_SERVICE_URL: http://subscribers:5001
+      BILLING_SERVICE_URL: http://billing:5003
+      USAGE_SERVICE_URL: http://usage:5002
+      REQUEST_TIMEOUT_SECONDS: "5"
+    depends_on:
+      subscribers:
+        condition: service_healthy
+      billing:
+        condition: service_healthy
+      usage:
+        condition: service_healthy
+    restart: "no"
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: severlink-frontend
+    ports:
+      - "3080:80"
+    depends_on:
+      - subscribers
+      - usage
+      - billing
+
+volumes:
+  subscribers-data:
+  usage-data:
+  billing-data:
